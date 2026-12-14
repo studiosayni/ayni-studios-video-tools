@@ -33,7 +33,7 @@ DEVICE_WORD = re.compile(r"audio/([\w-]+)|\b(camera|unsorted|(?:lav|recorder|mic
 
 def _devices(seg):
     """Device folder names in one role's text. A bare word is taken as a folder name; prose (a note in brackets, "lavs
-    on Rama and Maryam", "one lav moved between speakers ... in audio/unsorted") yields only the device-like words in it."""
+    on Sam and Dana", "one lav moved between speakers ... in audio/unsorted") yields only the device-like words in it."""
     seg = re.sub(r"\(([^)]*)\)", lambda m: " " + " ".join(g1 or g2 for g1, g2 in DEVICE_WORD.findall(m.group(1))) + " ", seg)
     out = []
     for item in re.split(r"[,;]+", seg):
@@ -46,7 +46,7 @@ def _devices(seg):
 def audio_sources(note_text):
     """Parse '**Audio sources:** main: lav1, scratch: camera, recorder 1; ambience: camera' into roles.
     Returns {"main": "lav1", "scratch": ["camera", "recorder1"], "ambience": ["camera"], ...}. Devices are folder names under audio/, or camera.
-    Notes in brackets are allowed ('main: recorder1 (lavs on Rama and Maryam)'); a second main device ('main: lav1, lav2')
+    Notes in brackets are allowed ('main: recorder1 (lavs on Sam and Dana)'); a second main device ('main: lav1, lav2')
     is kept in "main_also"."""
     roles = {"main": None, "scratch": [], "ambience": []}
     text = note_field(note_text, r"Audio sources?")
@@ -171,8 +171,8 @@ def parse_srt(text):
     return segs
 
 def fmt_ts(t):
-    t = max(0.0, t); h = int(t // 3600); m = int(t % 3600 // 60); s = t % 60
-    return f"{h:02d}:{m:02d}:{int(s):02d},{int(round((s - int(s)) * 1000)) % 1000:03d}"
+    ms = int(round(max(0.0, t) * 1000)); s, ms = divmod(ms, 1000)       # whole milliseconds first, so 1.9996 s is 00:00:02,000
+    return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d},{ms:03d}"
 
 def collapse_loops(segs, min_repeats=3):
     """Whisper sometimes repeats one phrase over quiet audio. Keep the first and say how often it repeated."""
@@ -186,6 +186,10 @@ def collapse_loops(segs, min_repeats=3):
         i = j + 1
     return out
 
+def spoken_words(text):
+    """Words of a transcript text, without a leading "[Name]" speaker bracket (it is not speech)."""
+    return len(re.sub(r"^\[[^\]]+\]\s+(?=\S)", "", text or "").split())
+
 def format_srt(segs):
     return "\n\n".join(f"{i}\n{fmt_ts(st)} --> {fmt_ts(en)}\n{tx}" for i, (st, en, tx) in enumerate(segs, 1))
 
@@ -197,13 +201,35 @@ def slice_shift(segs, offset, duration, pad=0.5):
         out.append((max(0.0, st - offset), max(0.0, en - offset), tx))
     return out
 
+def record_runs(audio_path, log=print):
+    """The recording's transcript of record: transcript_segments in <recording>.json beside the file, which
+    tools/recorder_transcripts.py fills once for the whole recording (every language heard, merged, checked) and
+    tools/lav_speakers.py names by microphone channel. That tool owns recorder transcripts; the skills only read them.
+    Returns [(label, srt_text)], or [] when the record holds no transcript yet. A segment with a speaker gets the name in
+    square brackets in front of its line."""
+    try: j = json.load(open(os.path.splitext(audio_path)[0] + ".json", encoding="utf-8"))
+    except Exception: return []
+    segs = [(s["start"], s["end"], (f"[{s['speaker']}] " if s.get("speaker") else "") + s["text"].strip())
+            for s in (j.get("transcript_segments") or []) if (s.get("text") or "").strip() and s.get("start") is not None and s.get("end") is not None]
+    if not segs: return []
+    named = any(s.get("speaker") for s in j["transcript_segments"])
+    main = j.get("transcript_language"); others = sorted({s.get("language") for s in j["transcript_segments"] if s.get("language")} - {main})
+    lab = "recording's record" + (f" ({main}{'; some lines are in ' + ', '.join(others) if others else ''})" if main else "") + (
+        "; a name in square brackets is the speaker, read from the microphone channel: use it for the segment's speaker when the picture does not contradict it and leave the bracket out of the text" if named else "")
+    log(f"  transcript from the recording's record: {os.path.basename(audio_path)}")
+    return [(lab, format_srt(segs))]
+
 def external_for_clip(audio_path, offset, duration, skill_dir, log=print, language=None, expected=None):
-    """Transcribe the recorder file once (cached next to it), then return this clip's slice in video time."""
-    t = transcriber(skill_dir)
-    stem = os.path.splitext(os.path.basename(audio_path))[0]; outdir = _outdir(audio_path)
-    if not t and not glob.glob(os.path.join(outdir, f"{stem}_*.srt")):
-        log("  no transcriber and no cached recorder transcript; falling back to the camera track"); return []
-    runs = _runs(audio_path, stem, outdir, t, log, language, expected)
+    """This clip's slice of the recorder's transcript, in video time. The recording's own record leads (see record_runs).
+    Only when it holds no transcript does this fall back to a whisper pass of its own, cached next to the recording."""
+    runs = record_runs(audio_path, log)
+    if not runs:
+        t = transcriber(skill_dir)
+        stem = os.path.splitext(os.path.basename(audio_path))[0]; outdir = _outdir(audio_path)
+        if not t and not glob.glob(os.path.join(outdir, f"{stem}_*.srt")):
+            log("  no transcriber and no cached recorder transcript; falling back to the camera track"); return []
+        log(f"  {os.path.basename(audio_path)}: no transcript in its record yet (tools/recorder_transcripts.py makes the transcript of record); using a whisper pass for this run")
+        runs = _runs(audio_path, stem, outdir, t, log, language, expected)
     out = []
     for lab, text in runs:
         segs = collapse_loops(slice_shift(parse_srt(text), offset, duration))

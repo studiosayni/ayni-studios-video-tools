@@ -49,6 +49,7 @@ def main():
     a = ap.parse_args()
     clips = collect(a.targets)
     if not clips: sys.exit("no video files found")
+    schema.require_ai_allowed({os.path.dirname(c) for c in clips}, "describe")
     preps = {}; meta = {}
     for clip in clips:
         folder = os.path.dirname(clip); stem = os.path.splitext(os.path.basename(clip))[0]

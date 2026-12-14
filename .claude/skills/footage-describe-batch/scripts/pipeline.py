@@ -133,8 +133,10 @@ def build_frames(clip, duration, work, stem):
     os.makedirs(work, exist_ok=True)
     interval = 2.0 if duration / 2.0 >= 12 else max(0.5, duration / 12.0)
     for f in glob.glob(f"{work}/raw_*.jpg") + glob.glob(f"{work}/ov_*.jpg"): os.remove(f)
-    sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-vf", f"fps=1/{interval}", "-q:v", "2", f"{work}/raw_%03d.jpg"])
-    sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-vf", f"fps=16/{duration}", "-q:v", "2", f"{work}/ov_%02d.jpg"])
+    # round=up: still k is the frame AT k * interval, so the burned-in times are exact. The fps filter's default (near) took the
+    # frame half an interval later: 1 s on the 2 s sheets, up to several seconds on the 16-frame overview.
+    sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-vf", f"fps=1/{interval}:round=up", "-q:v", "2", f"{work}/raw_%03d.jpg"])
+    sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-vf", f"fps=16/{duration}:round=up", "-q:v", "2", f"{work}/ov_%02d.jpg"])
     raws = sorted(glob.glob(f"{work}/raw_*.jpg"))
     if not raws: raise RuntimeError(f"no frames extracted from {clip}")
     frames = [(i * interval, Image.open(p).convert("RGB")) for i, p in enumerate(raws)]

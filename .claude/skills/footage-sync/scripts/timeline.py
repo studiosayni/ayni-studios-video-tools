@@ -13,7 +13,7 @@ from xml.sax.saxutils import quoteattr
 SEQ_FD = Fraction(1001, 30000)
 
 
-def t(fr): return "0s" if fr == 0 else f"{fr.numerator}/{fr.denominator}s"
+def t(fr): return "0s" if fr == 0 else (f"{fr.numerator}s" if fr.denominator == 1 else f"{fr.numerator}/{fr.denominator}s")
 def grid(sec, fd=SEQ_FD, up=False):
     n = Fraction(sec) / fd; return (math.ceil(n) if up else math.floor(n)) * fd
 
@@ -24,8 +24,15 @@ def probe(p):
     a = next((s for s in d.get("streams", []) if s.get("codec_type") == "audio"), None); fd = None
     if v and v.get("avg_frame_rate") not in (None, "0/0"):
         num, den = map(int, v["avg_frame_rate"].split("/")); fd = Fraction(den, num) if num else None
+    # a timecode track (the proxies Resolve renders from BRAW carry one): Final Cut starts the asset at that timecode, not at 0
+    tc = next((s.get("tags", {}).get("timecode") for s in d.get("streams", []) if s.get("codec_tag_string") == "tmcd" and s.get("tags", {}).get("timecode")), None)
+    start = Fraction(0)
+    if tc and fd:
+        h, m, s2, f = (int(x) for x in re.split(r"[:;]", tc)); nom = round(1 / fd); n = (3600 * h + 60 * m + s2) * nom + f
+        if ";" in tc and nom in (30, 60): mins = 60 * h + m; n -= (nom // 15) * (mins - mins // 10)
+        start = n * fd
     return {"duration": float(d.get("format", {}).get("duration") or 0), "w": v and int(v["width"]), "h": v and int(v["height"]), "fd": fd,
-            "ch": int(a.get("channels") or 2) if a else 0, "sr": int(a.get("sample_rate") or 48000) if a else 0}
+            "ch": int(a.get("channels") or 2) if a else 0, "sr": int(a.get("sample_rate") or 48000) if a else 0, "start": start}
 
 
 def camera_of(stem):
@@ -47,7 +54,7 @@ class Resources:
         dur = grid(i["duration"], fd if i["w"] else Fraction(1, 48000))
         video = f' hasVideo="1" format="{f}" videoSources="1"' if i["w"] else ""
         audio = f' hasAudio="1" audioSources="1" audioChannels="{i["ch"]}" audioRate="{i["sr"]}"' if i["ch"] else ""
-        self.xml.append(f'<asset id="{aid}" name={quoteattr(os.path.splitext(os.path.basename(real))[0])} start="0s" duration="{t(dur)}"{video}{audio}>'
+        self.xml.append(f'<asset id="{aid}" name={quoteattr(os.path.splitext(os.path.basename(real))[0])} start="{t(i["start"])}" duration="{t(dur)}"{video}{audio}>'
                         f'<media-rep kind="original-media" src={quoteattr("file://" + urllib.parse.quote(real))}/></asset>')
         self.assets[real] = aid; self.info[aid] = i; return aid
 
@@ -89,7 +96,7 @@ def build(folder, smap):
         for st, en, s in sorted(clip_items):
             c = clips[s]; aid = R.asset(c["video_abs"] if c.get("video_abs") and os.path.exists(c["video_abs"]) else os.path.join(folder, c["video"]))
             off = grid(st); dur = grid(min(R.info[aid]["duration"], c["duration"])); end = max(end, off + dur)
-            conns.append(f'<asset-clip ref="{aid}" lane="{clip_lanes[s]}" offset="{t(off)}" name={quoteattr(s)} start="0s" duration="{t(dur)}" audioRole="dialogue"/>')
+            conns.append(f'<asset-clip ref="{aid}" lane="{clip_lanes[s]}" offset="{t(off)}" name={quoteattr(s)} start="{t(R.info[aid]["start"])}" duration="{t(dur)}" audioRole="dialogue"/>')
         total = grid(float(end), up=True)
         name = f"{batch} sync" + (f" {g['id']}" if len(sessions) > 1 else "") + f" ({len(g['members'])} recordings, {len(clips)} clips)"
         projects.append(f'<project name={quoteattr(name)}><sequence format="r1" duration="{t(total)}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">'
@@ -102,7 +109,7 @@ def build(folder, smap):
             if not os.path.exists(p): continue
             aid = R.asset(p); dur = grid(min(R.info[aid]["duration"], c["duration"]))
             if dur <= 0: continue
-            items.append(f'<asset-clip ref="{aid}" offset="{t(off)}" name={quoteattr(f"{s} ({c.get("sync_status")})")} start="0s" duration="{t(dur)}" audioRole="dialogue"/>'); off += dur
+            items.append(f'<asset-clip ref="{aid}" offset="{t(off)}" name={quoteattr(f"{s} ({c.get("sync_status")})")} start="{t(R.info[aid]["start"])}" duration="{t(dur)}" audioRole="dialogue"/>'); off += dur
         if items:
             projects.append(f'<project name={quoteattr(f"{batch} not synced ({len(items)} clips)")}><sequence format="r1" duration="{t(off)}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">'
                             f'<spine>{"".join(items)}</spine></sequence></project>')

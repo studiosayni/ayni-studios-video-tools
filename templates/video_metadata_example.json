@@ -161,7 +161,26 @@
     "notes": null
   },
   "usage": {
-    "used_in_export": false,
-    "export_history": []
+    "used_in_export": true,
+    "export_history": [
+      {
+        "export": "example-film/example-film-final-v2",
+        "exported_at": "2026-08-20T17:42:10-07:00",
+        "exported_at_source": "fcpxml_project_modDate",
+        "in_seconds": 12.4,
+        "out_seconds": 19.8,
+        "timeline_start_seconds": 63.2,
+        "use": "both"
+      },
+      {
+        "export": "example-film/example-film-final-v2",
+        "exported_at": "2026-08-20T17:42:10-07:00",
+        "exported_at_source": "fcpxml_project_modDate",
+        "in_seconds": 41.0,
+        "out_seconds": 44.5,
+        "timeline_start_seconds": 120.9,
+        "use": "audio"
+      }
+    ]
   }
 }

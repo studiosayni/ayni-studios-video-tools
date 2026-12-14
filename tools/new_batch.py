@@ -2,6 +2,12 @@
 """Create a correctly named batch folder with its audio device folders and a directors note stub.
 
 usage: new_batch.py /Volumes/media-root CLIENT "short description" --date 2026-09-20 --hour 8 [--devices lav1 lav2 recorder1] [--language es] [--location "Example location"]
+                    [--camera-channels "shotgun mic, camera mic"] [--lav-channels split] [--offline]
+
+--camera-channels names the camera's sound channels when each carries a different microphone (for example an XLR input
+on 1 and the camera microphone on 2). --lav-channels split is for a wireless kit that records one person per channel. Both make
+the whole-shoot timeline give each channel its own track. --offline writes "**AI tools:** none": the describe, people-link
+and scoring skills then refuse the batch (footage a release keeps off AI tools and outside services).
 
 The description is lowercased and hyphenated for you. Nothing is overwritten. A new client folder is created only with --new-client.
 """
@@ -20,6 +26,9 @@ def main():
     ap.add_argument("--date", required=True, help="shoot date, YYYY-MM-DD"); ap.add_argument("--hour", type=int, required=True, help="hour the shoot started, 0-23")
     ap.add_argument("--devices", nargs="*", default=[], help="audio device folders to create under audio/"); ap.add_argument("--main", default="camera", help="main audio source (default camera: the mounted shotgun)")
     ap.add_argument("--language", default=""); ap.add_argument("--location", default=""); ap.add_argument("--new-client", action="store_true")
+    ap.add_argument("--camera-channels", default="", help='names of the camera sound channels in order, e.g. "shotgun mic, camera mic"')
+    ap.add_argument("--lav-channels", choices=["split"], help="split: the lav recorder holds one person per channel")
+    ap.add_argument("--offline", action="store_true", help='write "**AI tools:** none" into the note')
     a = ap.parse_args()
     d = datetime.date.fromisoformat(a.date)
     if not 0 <= a.hour <= 23: sys.exit("--hour must be 0-23")
@@ -38,6 +47,9 @@ def main():
     others = [slug(x) for x in a.devices if slug(x) != a.main]
     scratch = ", ".join(([] if a.main == "camera" else ["camera"]) + others)
     sources = f"main: {a.main}" + (f", scratch: {scratch}" if scratch else "") + "; ambience: camera"
+    cam = [x.strip() for x in a.camera_channels.split(",") if x.strip()]
+    extra = ((f"**Camera channels:** " + ", ".join(f"{i}: {x}" for i, x in enumerate(cam, 1)) + "\n") if len(cam) > 1 else "") \
+        + ("**Lav channels:** split\n" if a.lav_channels else "") + ("**AI tools:** none\n" if a.offline else "")
     note = f"""# Directors Note
 
 **Batch:** {name}
@@ -46,7 +58,7 @@ def main():
 **Location:** {a.location}
 **Language(s):** {a.language}
 **Audio sources:** {sources}
-
+{extra}
 ## Overview
 
 What was this shoot for? What's the story or goal?

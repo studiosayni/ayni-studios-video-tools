@@ -85,7 +85,7 @@ def main():
             for n in ml.visible(os.listdir(cdir)):
                 p = os.path.join(cdir, n)
                 if os.path.isdir(p) and not ml.DATED.match(n) and not n.startswith("_") and not exception: out["warnings"].append(f"{c}/{n}: folder is neither a dated batch nor a _library")
-                if os.path.isfile(p) and n not in ("client_note.md", "sources.json") and not exception: out["warnings"].append(f"{c}/{n}: file loose in the client folder")
+                if os.path.isfile(p) and n not in ("client_note.md", "sources.json", "people.json") and not exception: out["warnings"].append(f"{c}/{n}: file loose in the client folder")
             for b in ml.batches(cdir): check_batch(b, c, exception, a.quick, out, seen); nb += 1
     for (n, size), where in seen.items():
         if len(where) > 1: out["warnings"].append(f"same clip name and size in {len(where)} batches: " + " | ".join(where))

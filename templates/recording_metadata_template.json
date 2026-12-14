@@ -35,5 +35,6 @@
   "transcript_segments": [],
   "notes": null,
   "generated_at": null,
-  "generated_by": null
+  "generated_by": null,
+  "usage": {"used_in_export": false, "export_history": []}
 }
