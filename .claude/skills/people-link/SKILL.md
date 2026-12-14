@@ -14,7 +14,8 @@ Names are typed once: `--name bp_02 "Alex"` writes `canonical_name` into every l
 ## Before running
 
 1. The batch must already have clip JSONs from footage-describe (schema 2.5 or later gives descriptors and stills; older JSONs link by descriptor only). Confirm the batch with the user.
-2. Environment: `<skill>/venv` from `<skill>/setup.sh`. Auth: `ant auth status` or `ANTHROPIC_API_KEY`.
+2. A batch marked `**AI tools:** none` (directors note or client note) is refused before any model call; edits and `--sheet-only` still work. Only the footage owner changes that line.
+3. Environment: `<skill>/venv` from `<skill>/setup.sh`. Auth: `ant auth status` or `ANTHROPIC_API_KEY`.
 
 ## Run
 

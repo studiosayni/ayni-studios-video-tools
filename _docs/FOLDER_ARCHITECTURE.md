@@ -2,9 +2,11 @@
 
 Media lives outside this public clone, under media/<client>/YY.MM.DD.HH-description. Use lowercase hyphenated client and shoot names. Each batch contains videos, directors_note.md, audio/<device>/, images/, people/, transcripts/, and generated outputs/. Client-wide context belongs in media/<client>/client_note.md.
 
-The templates directory defines video, recording, people, music, sound-effect, and graphics records. video_metadata_example.json is fictional. Recording files receive their own metadata JSON after sync. Each clip is identified by client + batch + filename, with a content hash to distinguish duplicates.
+The templates directory defines video, recording, people, export, music, sound-effect, and graphics records. video_metadata_example.json is fictional. Recording files receive their own metadata JSON after sync. Each clip is identified by client + batch + filename, with a content hash to distinguish duplicates.
 
 Description fields include timestamped visual logs, audio summaries, tags, transcripts, people descriptors, and search facets: summary, subjects, setting, people_count, speech_kind, mood, beats, and quality_flags. The schema.py modules define their vocabularies. Search-service integrations and finished-film tooling are outside this toolkit's scope.
+
+The usage block records whether a file has shipped in a finished export. export_history holds one entry per use: the export as <project>/<timeline>, exported_at and exported_at_source (null when the timeline carries no date), in_seconds, out_seconds, timeline_start_seconds, and for clips use (video, audio, or both), because a clip whose picture and sound were cut apart has an entry for each. Recording JSONs carry the same block. export_metadata_template.json shows the record of a finished film. This toolkit does not write export records or fill export_history; that belongs to your own finished-film tooling.
 
 Rights, review, canonical names, and usage belong to people and survive re-description. Keep these records in a private catalogue. Shared assets can use libraries/music_library/, libraries/sfx/, libraries/gfx/, and libraries/stock_footage/ on your working drive; a folder name does not establish reuse rights.
 
@@ -36,7 +38,7 @@ Batches with separate audio keep recordings in `audio/<device>/` inside the batc
 - `people`: an array of `{id, on_camera, voice_heard, canonical_name}`. Ids are generic descriptors or the names from the note; `canonical_name` is filled in by a person later without changing the id.
 - `sync_relationships`: `primary_audio` (file, device, offset), `linked_camera_angles` with the offset at which each other angle starts in this clip's timeline, `visual_sync_group`, `audio_sources` (every recording covering the clip with device, role, offset, confidence, drift and method), `audio_roles`, `method`, `synced_at`.
 - `review` (status, select, rating, reviewer, notes) and `rights` (releases, restrictions): maintained by people, never overwritten by the skills.
-- `usage`: export history.
+- `usage`: export history, one entry per use (see the overview above).
 
 ### Recording JSON (`templates/recording_metadata_template.json`)
 
@@ -46,4 +48,4 @@ Next to every audio file: device, role, project, batch, size and hash, technical
 
 - Offsets everywhere: the position in the reference file where the other file starts. In a clip JSON the recording is the reference. In a recording JSON that recording is the reference; negative means the other file started first.
 - Camera clocks are rarely set and timecode is free-run, so no field derived from them is treated as true time. `footage-sync` places everything by sound alone: recordings against each other first, then clips against the synced recordings. Recorder file names and dates are not used either; recorder clocks can be a day or more off. Camera model, lens and exposure are not recorded.
-- `footage-sync` writes `sync_map.json` (with `sessions`: the recordings on one clock) and `sync_timeline.fcpxml` in the batch folder and fills the sync fields; `footage-describe` fills them too when the map exists. Sync runs first: the describe skills refuse a batch that has recordings and no `sync_map.json`. A batch described before it was synced is repaired with `footage-sync --relink --refresh-transcripts`, not a re-describe. `migrate_json.py` in the describe skill brings older JSONs up to the current schema.
+- `footage-sync` writes `sync_map.json` (with `sessions`: the recordings on one clock) and `sync_timeline.fcpxml` in the batch folder, plus the whole shoot on one timeline for Final Cut and Resolve (`whole_shoot_finalcut.fcpxml`, `whole_shoot_resolve.otio`), and fills the sync fields; `footage-describe` fills them too when the map exists. Sync runs first: the describe skills refuse a batch that has recordings and no `sync_map.json`. A batch described before it was synced is repaired with `footage-sync --relink --refresh-transcripts`, not a re-describe. `migrate_json.py` in the describe skill brings older JSONs up to the current schema.

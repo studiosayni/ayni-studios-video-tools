@@ -15,7 +15,8 @@ says which file is the reference. Positive means the reference started first. Ea
 position on that session's clock (master_offset_s).
 
 Outputs: <batch>/sync_map.json (sessions, recording links, clips), <batch>/sync_timeline.fcpxml (the synced timeline for
-Final Cut), <recording>.json next to every recording, and with --relink the sync fields inside every existing
+Final Cut, one project per session), <batch>/whole_shoot_finalcut.fcpxml and whole_shoot_resolve.otio (the whole shoot
+on one timeline, day_timeline.py), <recording>.json next to every recording, and with --relink the sync fields inside every existing
 <clip>.json. --refresh-transcripts re-does transcript, audio description and speaker flags from the main audio source
 with a text-only model call, for clips with a confident recorder match only.
 
@@ -25,7 +26,7 @@ usage: sync.py BATCH_FOLDER [BATCH_FOLDER ...] [--audio DIR ...] [--relink] [--i
 import argparse, datetime, json, math, os, re, subprocess, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); SKILL_DIR = os.path.dirname(HERE); sys.path.insert(0, HERE)
-import transcribe as tr, schema, engine as E, timeline
+import transcribe as tr, schema, engine as E, timeline, day_timeline
 import hashlib
 
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mxf", ".avi", ".mkv"}
@@ -193,13 +194,22 @@ def write_recording_jsons(folder, recordings, clips, pairs, roles, batch, log, s
         new.update({"file_name": os.path.basename(r["file"]), "path": r["file"], "device": r["device"], "role": role_of(r["device"], roles), "client": schema.client_of(r["abs"]), "project": schema.project_of(batch, r["abs"]), "batch": batch,
                     "file_size_bytes": r.get("file_size_bytes"), "content_hash": "sha256:" + sha256(r["abs"]),
                     "duration_seconds": round(r["duration"], 3), "sample_rate": r["sample_rate"], "bit_depth": r["bit_depth"], "channels": r["channels"], "codec": r.get("codec"),
-                    "channels_detail": r.get("channels_detail") or [], "recorder_model": r.get("recorder_model"),
+                    "channels_detail": keep_worn(r.get("channels_detail") or [], old.get("channels_detail") or []), "recorder_model": r.get("recorder_model"),
                     "timecode_start": tod_str(r.get("time_of_day_s")), "bwf_time_reference": r.get("bwf_time_reference"), "creation_time": r.get("creation_time"), "clock_trusted": False,
                     "speaker": speakers.get(r["file"]), "synced_videos": vids, "synced_recordings": recs,
                     "has_speech": old.get("has_speech"), "transcript": old.get("transcript"), "transcript_language": old.get("transcript_language"), "transcript_segments": old.get("transcript_segments") or [],
-                    "notes": old.get("notes"), "generated_at": synced_at, "generated_by": {"skill": "footage-sync", "method": "correlation"}})
+                    "notes": old.get("notes"), "generated_at": synced_at, "generated_by": {"skill": "footage-sync", "method": "correlation"}, "usage": old["usage"]})
         json.dump(new, open(p, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
     log(f"  wrote {len(recordings)} recording JSON(s)")
+
+def keep_worn(new, old):
+    """channels_detail for a re-synced recording: the fresh entries, with who wears each channel and its usual speech
+    level (set by tools/lav_speakers.py from the user's word) carried over, so a second sync never wipes them."""
+    was = {d.get("channel"): d for d in old if isinstance(d, dict)}; kept = ("worn_by", "median_speech_db")
+    if not new: return [d for d in old if isinstance(d, dict)]
+    out = [{**d, **{k: was[d.get("channel")][k] for k in kept if k in was.get(d.get("channel"), {})}} if isinstance(d, dict) else d for d in new]
+    seen = {d.get("channel") for d in out if isinstance(d, dict)}
+    return out + [d for c, d in was.items() if c not in seen and any(d.get(k) is not None for k in kept)]
 
 LONG_TAKE_S = 600   # longer takes get the recording's own whisper transcript: the refresh model can't write that much back
 
@@ -207,9 +217,11 @@ def direct_transcript(j, runs, main_src, provided):
     """Put the main source's whisper transcript, already sliced to the clip and shifted into clip time, straight into
     the clip JSON. Used for long takes (interviews) and whenever the model refresh fails."""
     pick = next(((lab, text) for lab, text in runs if lab.startswith(f"{main_src} ")), runs[0])
-    segs = [{"start": round(a, 2), "end": round(b, 2), "text": t, "speaker": None} for a, b, t in tr.parse_srt(pick[1]) if t.strip()]
+    # a line from the recording's record can start with "[Name] " (the speaker by microphone channel): the name is not part of
+    # the words, and a clip's segment speaker is a people id, so the bracket is dropped here
+    segs = [{"start": round(a, 2), "end": round(b, 2), "text": re.sub(r"^\[[^\]]+\]\s+(?=\S)", "", t), "speaker": None} for a, b, t in tr.parse_srt(pick[1]) if t.strip()]
     c_ = j["content"]; c_["transcript_segments"] = segs; c_["transcript"] = schema.transcript_string(segs)
-    forced = re.search(r"(?:forced|auto-detected \()\s*(\w+)", pick[0])
+    forced = re.search(r"(?:forced|auto-detected \(|recording's record \()\s*(\w+)", pick[0])
     if segs and forced: c_["transcript_language"] = forced.group(1)
     elif not segs: c_["transcript_language"] = None
     c_["transcript_source"] = pick[0].split(" ")[0] if segs else None; j["has_speech"] = bool(segs)
@@ -245,7 +257,7 @@ def relink(folder, clips, roles, args, log, note_text, synced_at=None):
                     r = tr.external_for_clip(os.path.join(folder, m["recording"]), m["offset_seconds"], c["duration"], SKILL_DIR, log=log, language=args.language, expected=expected) if m else []
                 r = [x for x in r if x[1].strip() and "(no speech in this clip's span)" not in x[1]]
                 return [(f"{src} ({role_of(src, roles)}): {lab}", text) for lab, text in r]
-            def words(runs): return sum(len(seg[2].split()) for _, text in runs for seg in tr.parse_srt(text))
+            def words(runs): return sum(tr.spoken_words(seg[2]) for _, text in runs for seg in tr.parse_srt(text))
             runs = []; provided = []
             for src in dict.fromkeys(order):
                 r = runs_for(src)
@@ -283,6 +295,7 @@ def process_folder(folder, args, log):
     try: note_text = open(os.path.join(folder, "directors_note.md"), encoding="utf-8").read()
     except Exception: pass
     note_text = schema.with_client_note(note_text, folder)
+    if args.refresh_transcripts: schema.require_ai_allowed([folder], "--refresh-transcripts (a model rewrites the transcripts)")
     roles = tr.default_main(tr.audio_sources(note_text), folder)
     videos = sorted(os.path.join(folder, f) for f in os.listdir(folder) if os.path.splitext(f)[1].lower() in VIDEO_EXT and not f.startswith("."))
     found = find_recordings(folder, args.audio)
@@ -365,6 +378,10 @@ def process_folder(folder, args, log):
     if args.relink or args.refresh_transcripts: relink(folder, clips, roles, args, log, note_text, out["generated"])
     if recordings and not args.json_only:
         tl = timeline.write(folder, {**out, "clips": clips}); log(f"  wrote {tl}")
+        try:
+            paths, _ = day_timeline.write(folder, {**out, "clips": clips}, log=lambda x: log("  " + x))
+            for p2 in paths: log(f"  wrote {p2}")
+        except Exception as e: log(f"  whole-shoot timeline not written: {e}")
     return out
 
 def main():

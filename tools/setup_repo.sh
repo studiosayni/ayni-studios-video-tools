@@ -9,3 +9,11 @@ command -v ffmpeg >/dev/null 2>&1 && echo "ffmpeg: ok" || echo "ffmpeg: missing 
 for s in footage-describe footage-describe-batch footage-sync people-link asset-describe; do
   [ -x ".claude/skills/$s/venv/bin/python" ] && echo "$s: ready" || echo "$s: run .claude/skills/$s/setup.sh"
 done
+# One worker file must be in ~/.claude/agents on each machine for the request-file mode; this repo keeps the copy.
+#   footage-describer: started by the describe and people-link skills (copy in the footage-describe skill)
+for pair in "footage-describer:.claude/skills/footage-describe/scripts/footage-describer.agent.md"; do
+  n=${pair%%:*}; R=${pair#*:}; A="$HOME/.claude/agents/$n.md"
+  if [ ! -f "$A" ]; then mkdir -p "$HOME/.claude/agents" && cp "$R" "$A" && echo "$n: installed in ~/.claude/agents"
+  elif cmp -s "$A" "$R"; then echo "$n: ok"
+  else echo "$n: the copy in ~/.claude/agents differs from $R; compare the two and keep one"; fi
+done

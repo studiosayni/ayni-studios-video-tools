@@ -107,7 +107,7 @@ def resolve_sync(smap, stem, folder, roles, primary=None, include_weak=False):
 def _words(runs):
     n = 0
     for _, text in runs:
-        for seg in tr.parse_srt(text): n += len(seg[2].split())
+        for seg in tr.parse_srt(text): n += tr.spoken_words(seg[2])
     return n
 
 def plan_transcripts(clip, stats, duration, sync, roles, a, note_text, log, thin_words=8):
@@ -238,6 +238,7 @@ def main():
     ap.add_argument("--answered-effort", help="with --claude-code: that model's effort level, stamped next to --answered-by")
     a = ap.parse_args()
     clips = collect(a.targets)
+    schema.require_ai_allowed({os.path.dirname(c) for c in clips}, "describe")
     if clips: require_sync(clips, a.no_sync_check)
     if not clips: sys.exit("no video files found")
     if a.claude_code: return claude_code_mode(a, clips)

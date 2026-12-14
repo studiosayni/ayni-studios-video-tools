@@ -7,7 +7,7 @@ CLIENT = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mxf", ".avi", ".mkv"}
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".aac", ".aif", ".aiff", ".flac"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".svg"}
-ALLOWED_AT_BATCH = {"directors_note.md", "sources.json", "sync_map.json"}     # besides videos and their JSONs
+ALLOWED_AT_BATCH = {"directors_note.md", "sources.json", "sync_map.json", "transcode_manifest.json"}     # besides videos and their JSONs
 # every batch carries the same skeleton; outputs/ appears when a skill first writes to it
 SKELETON = ("audio", "images", "people", "transcripts")
 BATCH_SUBDIRS = set(SKELETON) | {"outputs"}

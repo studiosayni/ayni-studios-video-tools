@@ -36,9 +36,7 @@ _quarantine/
 outputs/
 _index/
 people/_people_sheet.html
-# the Jev tools environment; run tools/jev/setup.sh
-tools/jev/venv/
-# per-desk git worktrees (Claude Code EnterWorktree); each is its own checkout
+# git worktrees made by Claude Code; each is its own checkout
 .claude/worktrees/
 
 # Secrets and private working catalogues

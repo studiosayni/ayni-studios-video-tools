@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 """Copy the text records from the media drive into this repo clone, mirroring the folder tree. Media never enters git.
 
-Copied: clip and recording JSONs, directors_note.md, sources.json, sync_map.json, sync_timeline.fcpxml, people/people.json, the client's
+Copied: clip and recording JSONs, directors_note.md, sources.json, sync_map.json, sync_timeline.fcpxml, the whole-shoot timelines
+(whole_shoot_finalcut.fcpxml, whole_shoot_resolve.otio), people/people.json, the client's
 client_note.md and people.json, library index.json. Skipped: every media file, stills, outputs/, _quarantine/, _index/,
 the people sheet, dot files. Files are copied only when new or changed. Nothing is ever deleted from the repo and
 nothing is written to the drive.
 
+Offline footage: a batch or client whose note says "**AI tools:** none" must not reach GitHub either. Its records are
+copied only when their place in the clone is git-ignored (add `media/<client>/` to .gitignore first), so they stay on
+this Mac for tools/recorder_transcripts.py and never enter a commit. Otherwise they are held back and counted. The same
+holds for a finished film under exports/ whose export record names such a batch as a source (ignore `exports/<film>/`).
+
 usage:
   publish.py /Volumes/media-root --repo /path/to/private-catalogue                                  dry run for the whole drive
   publish.py /Volumes/media-root --repo /path/to/private-catalogue --client example-client --apply        copy one client's records, then commit yourself
-  publish.py /Volumes/media-root --repo /path/to/private-catalogue --batch media/example-client/25.03.25.15-fair-care --pr
+  publish.py /Volumes/media-root --repo /path/to/private-catalogue --batch media/example-client/26.03.14.09-example-shoot --pr
       copy one batch (plus its client-level files), commit it on a branch named after the batch, push, open the PR,
       print the link. The commit message and PR carry who ran it, the clip count and the cost from the run logs.
       Refuses to run when the clone has uncommitted changes. Several --batch values make one PR.
 """
 import argparse, datetime, filecmp, glob, json, os, shutil, subprocess, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".claude", "skills", "footage-sync", "scripts"))
+import schema  # noqa: E402  (the one definition of the '**AI tools:** none' line)
 
 TOPS = ("media", "stock", "music", "sfx", "gfx", "exports")
 SKIP_DIRS = {"outputs", "_quarantine", "_index", "_describe_work"}
@@ -26,6 +34,7 @@ def repo_rel(rel):
     return LIB.get(top, top) + rel[len(top):]
 
 def wanted(f):
+    if f == "whole_shoot_resolve.otio": return True
     return not f.startswith(".") and os.path.splitext(f)[1].lower() in KEEP_EXT and not f.endswith((".run.json", ".dryrun.json")) and f != "_people_sheet.html"
 
 def copy_tree(drive, repo, base, apply, stats):
@@ -35,9 +44,30 @@ def copy_tree(drive, repo, base, apply, stats):
             if not wanted(f): continue
             copy_one(drive, repo, os.path.join(d, f), apply, stats)
 
+_OFFLINE = {}
+def offline_held(drive, repo, src, dst):
+    """True when src belongs to footage marked '**AI tools:** none' and dst is not git-ignored in the clone."""
+    parts = os.path.relpath(src, drive).split(os.sep)
+    if parts[0] == "exports" and len(parts) >= 3:       # a finished film: offline when any of its source batches is
+        folder = os.path.join(drive, *parts[:2])
+        if folder not in _OFFLINE:
+            hit = False
+            for f in glob.glob(os.path.join(glob.escape(folder), "*.export.json")):
+                try: srcs = json.load(open(f, encoding="utf-8")).get("sources") or []
+                except Exception: srcs = []
+                hit = hit or any(isinstance(s, dict) and s.get("client") and schema.ai_tools_blocked(os.path.join(drive, "media", s["client"], s.get("batch") or "")) for s in srcs)
+            _OFFLINE[folder] = hit
+    elif parts[0] == "media" and len(parts) >= 3:
+        folder = os.path.join(drive, *parts[:3]) if os.path.isdir(os.path.join(drive, *parts[:3])) else os.path.join(drive, *parts[:2])
+        if folder not in _OFFLINE: _OFFLINE[folder] = schema.ai_tools_blocked(folder)
+    else: return False
+    if not _OFFLINE[folder]: return False
+    return subprocess.run(["git", "-C", repo, "check-ignore", "-q", dst]).returncode != 0
+
 def copy_one(drive, repo, src, apply, stats):
     if not os.path.isfile(src): return
     dst = os.path.join(repo, repo_rel(os.path.relpath(src, drive)))
+    if offline_held(drive, repo, src, dst): stats["held"] = stats.get("held", 0) + 1; return
     if os.path.exists(dst) and filecmp.cmp(src, dst, shallow=False): stats["same"] += 1; return
     stats["changed" if os.path.exists(dst) else "new"] += 1; stats["files"].append(os.path.relpath(dst, repo))
     if apply: os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(src, dst)
@@ -89,6 +119,7 @@ def main():
             if a.client: base = os.path.join(base, a.client)
             if os.path.isdir(base): copy_tree(drive, repo, base, apply, stats)
     print(f"{'copied' if apply else 'would copy'}: {stats['new']} new, {stats['changed']} changed; {stats['same']} already up to date")
+    if stats.get("held"): print(f"held back: {stats['held']} file(s) of offline footage (note line '**AI tools:** none'). Add media/<client>/ to .gitignore to keep them in this clone only.")
     if not apply: print("dry run. Add --apply to copy, or --batch ... --pr to publish a batch as a pull request."); return
     if not a.pr: print("copied. Review with git status and commit."); return
     if not stats["files"]: print("nothing new to publish"); return

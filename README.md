@@ -2,16 +2,30 @@
 
 AI skills and Python tools for syncing production audio, describing video footage, and building a searchable media catalogue. Built by Ayni Studios.
 
-The workflow is **notes → sync → describe → review**. Sync aligns recordings on a shared clock, places camera clips against those recordings, and exports a Final Cut Pro timeline. Description produces timestamped shot logs, transcripts, tags, people descriptors, and structured JSON beside your clips.
+The workflow is **notes → sync → describe → review**. Sync aligns recordings on a shared clock, places camera clips against those recordings, and exports timelines for Final Cut Pro and DaVinci Resolve. Description produces timestamped shot logs, transcripts, tags, people descriptors, and structured JSON beside your clips. For a new shoot, start with footage-ingest. It runs these steps in order.
 
 | Skill | What it does |
 | --- | --- |
-| [footage-sync](.claude/skills/footage-sync/SKILL.md) | Waveform-based recorder-first sync, sync maps, and FCPXML timelines |
+| [footage-ingest](.claude/skills/footage-ingest/SKILL.md) | The one path for new footage, from the card to timelines the editor can open, with an offline mode for footage that may not go to any AI tool |
+| [footage-sync](.claude/skills/footage-sync/SKILL.md) | Waveform-based recorder-first sync, sync maps, FCPXML timelines, and whole-shoot timelines for Resolve and Final Cut with optional captions |
 | [footage-describe](.claude/skills/footage-describe/SKILL.md) | Describe clips with a verification pass; API or agent request-file workflow |
 | [footage-describe-batch](.claude/skills/footage-describe-batch/SKILL.md) | Process larger collections through Anthropic's Batch API |
 | [batch-notes](.claude/skills/batch-notes/SKILL.md) | Capture shoot context and audio-source roles through conversation |
 | [people-link](.claude/skills/people-link/SKILL.md) | Link people by clothing and context, then apply human-supplied names |
+| [footage-score](.claude/skills/footage-score/SKILL.md) | Optional scoring of clips and spoken lines against a brief, pushed to Resolve and Final Cut |
 | [asset-describe](.claude/skills/asset-describe/SKILL.md) | Catalogue music, sound effects, and graphics |
+
+| Tool | What it does |
+| --- | --- |
+| [recorder_transcripts.py](tools/recorder_transcripts.py) | Recorder transcripts: every recording transcribed once with local whisper, one pass per language heard |
+| [lav_speakers.py](tools/lav_speakers.py) | Lav speakers: name each transcript segment by microphone channel for a split lav kit |
+| [media_pool_fcpxml.py](tools/media_pool_fcpxml.py) | Final Cut media pool: a batch as one event with keyword collections |
+| [resolve_relink.py](tools/resolve_relink.py) | Resolve link check: find timeline items linked to the wrong file after a scripted import |
+| [braw_proxies/](tools/braw_proxies/README.md) | Library proxies from Blackmagic RAW through DaVinci Resolve |
+| [raw_delivery/](tools/raw_delivery/README.md) | Raw delivery: BRAW rendered to client MP4s through DaVinci Resolve and checked against the proxies |
+| [day_timeline.py](.claude/skills/footage-sync/scripts/day_timeline.py), [whole_shoot_captions.py](.claude/skills/footage-sync/scripts/whole_shoot_captions.py) | Whole-shoot timelines for Resolve and Final Cut, with optional captions |
+
+Offline footage: put `**AI tools:** none` in a batch's directors note, or in the client's client_note.md, when a release or contract keeps the footage off AI tools and outside services. Describe, people-link, and scoring then refuse the batch. Sync, local whisper, and the timelines still run.
 
 ## Quick start
 
@@ -66,9 +80,9 @@ Then follow [the subscription workflow](.claude/skills/footage-describe/SKILL.md
 - [Templates](templates/) and [drive utilities](tools/)
 - [Contributing](CONTRIBUTING.md)
 
-This is a standalone source snapshot. It contains no footage, client catalogues, credentials, production usage records, or upstream Git history. Keep generated records in your own private catalogue. `tools/publish.py` requires `--repo /path/to/private-catalogue` for that workflow.
+This is a standalone source snapshot. It contains no footage, client catalogues, credentials, production usage records, or upstream Git history. Keep generated records in your own private catalogue. `tools/publish.py` requires `--repo /path/to/private-catalogue` for that workflow. `tools/recorder_transcripts.py` and `tools/lav_speakers.py` find that catalogue through the `MEDIA_CATALOGUE` environment variable. Without it they work on the drive records alone.
 
-Model identifiers, effort settings, price estimates, and timings in the inherited skills reflect the source implementation. Confirm provider availability and configuration before paid runs. The public packaging has been checked locally; paid API runs and Final Cut import have not been revalidated for this release.
+Model identifiers, effort settings, price estimates, and timings in the inherited skills reflect the source implementation. Confirm provider availability and configuration before paid runs. The public packaging has been checked locally; paid API runs, Final Cut import, and the DaVinci Resolve scripts have not been revalidated for this release.
 
 ## License
 

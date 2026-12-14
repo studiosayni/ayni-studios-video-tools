@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "export_name": "",
+  "project": "",
+  "client": "",
+  "title": "",
+  "exported_at": "",
+  "delivered_at": null,
+  "editor": "",
+  "duration_seconds": null,
+  "deliverables": [
+    {"file": "", "version": "v1", "resolution": "", "frame_rate": null, "codec": "", "notes": null}
+  ],
+  "timeline": {"file": "", "format": "fcpxml", "nle": "Premiere Pro", "sequence_name": ""},
+  "sources": [
+    {"batch": "", "file_name": "", "in_seconds": null, "out_seconds": null, "timeline_start_seconds": null}
+  ],
+  "audio_sources": [],
+  "libraries_used": [],
+  "notes": null
+}

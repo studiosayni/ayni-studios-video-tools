@@ -12,7 +12,7 @@ SHOT_VOCAB = {
     "interior_exterior": ["interior", "exterior", "mixed"],
 }
 # Schema 2.6 (2026-09-22): closed vocabularies carry a one-line meaning each, so the describe prompt, the SQL check constraints and a
-# System One model's Choice criteria (TypeSafe Jev) all read the same definition. Values are the keys; meanings are for prompts only.
+# search model's choice criteria all read the same definition. Values are the keys; meanings are for prompts only.
 SHOT_MEANING = {
     "shot_type": {"extreme_wide": "the environment dominates; people, if any, are small in frame", "wide": "the whole subject in its setting",
                   "medium_wide": "subject from about the knees up", "medium": "subject from the waist up", "medium_close": "subject from the chest up",
@@ -74,12 +74,12 @@ VIDEO = {
     "camera_audio": {"channels": None, "sample_rate": None, "bit_depth": None, "codec": None, "mean_level_db": None, "silent": None},
     "content": {"summary": None, "visual_description": "", "audio_description": "", "tags": [],
                 "shot": {"shot_type": None, "camera_movement": None, "lighting": None, "time_of_day": None, "interior_exterior": None},
-                # 2.6 facets: closed vocabularies a database can filter on and a System One model can judge without reading prose
+                # 2.6 facets: closed vocabularies a database can filter on and a search model can judge without reading prose
                 "subjects": {"species": [], "activities": [], "objects": [], "setting": None},
                 "people_count": None, "speech_kind": None, "mood": None,
                 "beats": [],            # [{start, end, text}] the shot log's timestamped moments as data, for sub-clip search
                 "quality_flags": [],    # visible problems an editor should know before pulling the clip
-                "facets_source": None,  # "describe" (the frames were seen), "jev" (backfilled from the description), "migrate" (code-derived), or null
+                "facets_source": None,  # "describe" (the frames were seen), "migrate" (code-derived), a label of your own for a backfill from the description, or null
                 "transcript": None, "transcript_language": None, "transcript_source": None, "transcript_segments": [], "notes": None},
     "people": [],
     "sync_relationships": {"primary_audio": {"file": None, "device": None, "offset_seconds": None}, "linked_camera_angles": [], "visual_sync_group": None,
@@ -100,6 +100,7 @@ RECORDING = {
     "synced_videos": [], "synced_recordings": [],
     "has_speech": None, "transcript": None, "transcript_language": None, "transcript_segments": [],
     "notes": None, "generated_at": None, "generated_by": None,
+    "usage": {"used_in_export": False, "export_history": []},   # export history, kept by people or by your own finished-film tooling
 }
 
 def blank_video(): return copy.deepcopy(VIDEO)
@@ -214,6 +215,73 @@ def with_client_note(note_text, folder):
                 if client: return (note_text or "").rstrip() + "\n\n---\nClient context (applies to every batch of this client unless the batch note says otherwise):\n\n" + client + "\n"
             break
     return note_text or ""
+
+AI_TOOLS_LINE = re.compile(r"\*\*\s*AI tools?\s*:?\s*\*\*\s*:?[ \t]*([^\n]*)", re.I)
+AI_TOOLS_OK = re.compile(r"(yes|ok|allowed|all|any)\b", re.I)
+# The clone that mirrors the drive's records: the private catalogue named by MEDIA_CATALOGUE, else the clone this file is in.
+_REPO = os.path.expanduser(os.environ.get("MEDIA_CATALOGUE") or "") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))))
+_DRIVE = os.environ.get("RT_DRIVE", "/Volumes/media-root")
+_TREES = ("media", "stock", "stock_footage")
+
+def ai_line_blocks(text):
+    """True when a note's text holds an '**AI tools:**' line with any value other than yes, ok, allowed, all or any.
+    'none' is the usual word; 'no', 'off', 'offline', 'never' and the like count the same, so a slip of wording errs
+    toward keeping the footage off AI tools. A line inside an HTML comment (the template's hint) is not a decision."""
+    for m in AI_TOOLS_LINE.finditer(re.sub(r"<!--.*?-->", "", text or "", flags=re.S)):
+        v = m.group(1).strip().strip("*_` \t")
+        if v and not AI_TOOLS_OK.match(v): return True
+    return False
+
+def _note_walk(folder):
+    """directors_note.md and client_note.md in the folder and in each folder above it, up to the client folder."""
+    d = os.path.realpath(folder); out = []
+    if os.path.isfile(d): d = os.path.dirname(d)
+    for _ in range(6):
+        out += [os.path.join(d, n) for n in ("directors_note.md", "client_note.md") if os.path.isfile(os.path.join(d, n))]
+        up = os.path.dirname(d)
+        if up == d or os.path.basename(up).lower() in _TREES or os.path.basename(d).lower() in _TREES: break
+        d = up
+    return out
+
+def ai_blocking_notes(folder):
+    """The note files that keep this folder's footage off AI tools: the batch's directors note or its client's
+    client_note.md with the line '**AI tools:** none'. Every copy is read: the folder given (links resolved, any
+    letter case), each folder above it up to the client, and its twin (the drive for a path in the catalogue clone, the
+    clone for a path on the drive), so a batch marked on the drive is also refused through its catalogue copy."""
+    real = os.path.realpath(folder); parts = real.split(os.sep); places = [real]
+    k = next((i for i, x in enumerate(parts) if x.lower() in _TREES), None)
+    if k is not None and parts[k + 1:]:
+        for root in (_DRIVE, _REPO):
+            t = os.path.join(root, "media", *parts[k + 1:])
+            if os.path.exists(t) and os.path.realpath(t) != real: places.append(t)
+    out = []
+    for p in dict.fromkeys(f for place in places for f in _note_walk(place)):
+        try: text = open(p, encoding="utf-8").read()
+        except Exception: continue
+        if ai_line_blocks(text): out.append(p)
+    return out
+
+def ai_tools_blocked(folder):
+    """True when the footage in this folder may not go to any AI tool or outside service (a guest's release can promise
+    this). The describe, people-link and scoring skills and the sync's model refresh refuse such a
+    batch. The sync itself, local whisper, the proxies and the timelines still run: they keep everything on this machine."""
+    return bool(ai_blocking_notes(folder))
+
+def require_ai_allowed(folders, what):
+    """Stop before any model call when a batch is marked '**AI tools:** none'."""
+    blocked = sorted({os.path.abspath(f) for f in folders if ai_tools_blocked(f)})
+    if blocked:
+        raise SystemExit(f"{what} stopped: no AI tools for this footage (the note says '**AI tools:** none'):\n  " + "\n  ".join(blocked)
+                         + "\nSync, local whisper and the whole-shoot timelines still run. Only the footage owner changes that line.")
+
+def git_ignored(path):
+    """True when git ignores this path in its clone (so it can never enter a commit), False when it is tracked or
+    could be added, None when the path is in no git clone."""
+    import subprocess
+    d = os.path.dirname(os.path.abspath(path))
+    while not os.path.isdir(d) and os.path.dirname(d) != d: d = os.path.dirname(d)
+    r = subprocess.run(["git", "-C", d, "check-ignore", "-q", os.path.abspath(path)], capture_output=True)
+    return True if r.returncode == 0 else (False if r.returncode == 1 else None)
 
 def speaker_key(file_name):
     """Group recordings that belong to the same voice by the words at the start of the file name: Alex_1 and Alex_2 share

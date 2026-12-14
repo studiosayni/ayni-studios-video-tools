@@ -341,6 +341,7 @@ def main():
     ap.add_argument("--claude-code", action="store_true", help="no API calls: write request files under people/_link_work for a Claude Code agent, apply its responses, re-run until done")
     a = ap.parse_args(); edit = any([a.name, a.merge, a.split, a.speaker, a.link]); total = 0.0; all_pending = []
     client = None
+    if not (edit or a.sheet_only): schema.require_ai_allowed(a.batches, "people-link")
     for batch in a.batches:
         batch = os.path.abspath(batch); print(os.path.basename(batch))
         clips = clip_jsons(batch)

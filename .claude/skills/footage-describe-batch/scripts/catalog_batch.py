@@ -98,6 +98,7 @@ def main():
     a = ap.parse_args()
     clips = collect(a.targets)
     if not clips: sys.exit("no video files found")
+    schema.require_ai_allowed({os.path.dirname(c) for c in clips}, "describe")
     require_sync(clips, a.no_sync_check)
     preps = {}; meta = {}
     for clip in clips:
